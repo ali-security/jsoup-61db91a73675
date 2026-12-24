@@ -251,7 +251,7 @@ abstract class Token {
 
         final Tag name(String name) {
             tagName = name;
-            normalName = ParseSettings.normalName(tagName);
+            normalName = Normalizer.lowerCase(tagName);
             return this;
         }
 
@@ -264,7 +264,7 @@ abstract class Token {
             // might have null chars - need to replace with null replacement character
             append = append.replace(TokeniserState.nullChar, Tokeniser.replacementChar);
             tagName = tagName == null ? append : tagName.concat(append);
-            normalName = ParseSettings.normalName(tagName);
+            normalName = Normalizer.lowerCase(tagName);
         }
 
         final void appendTagName(char append) {
@@ -360,7 +360,7 @@ abstract class Token {
         StartTag nameAttr(String name, Attributes attributes) {
             this.tagName = name;
             this.attributes = attributes;
-            normalName = ParseSettings.normalName(tagName);
+            normalName = Normalizer.lowerCase(tagName);
             return this;
         }
 
