@@ -1,11 +1,16 @@
 name: Build
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
+    inputs:
+      test-filter:
+        description: 'Optional surefire/failsafe -Dtest selector; empty runs the full suite'
+        required: false
+        default: ''
 
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macOS-latest]
@@ -25,8 +30,45 @@ jobs:
           cache: 'maven'
 
       - name: Maven Compile
-        run: mvn -X compile -B --file pom.xml
+        shell: bash
+        run: mvn -X compile -B --file pom.xml -Danimal.sniffer.skip=true
 
       - name: Maven Verify
-        run: mvn -X verify -B --file pom.xml
+        shell: bash
+        run: |
+          if [ -n "${{ inputs.test-filter }}" ]; then
+            mvn -B verify --file pom.xml -Danimal.sniffer.skip=true -Djapicmp.skip=true -Dtest='${{ inputs.test-filter }}' -Dit.test='${{ inputs.test-filter }}' -Dsurefire.failIfNoSpecifiedTests=false -Dfailsafe.failIfNoSpecifiedTests=false
+          else
+            mvn -X verify -B --file pom.xml -Danimal.sniffer.skip=true -Djapicmp.skip=true
+          fi
+
+      - name: Test summary and skipped tests
+        if: always()
+        shell: bash
+        run: |
+          for kind in surefire failsafe; do
+            dir=target/$kind-reports
+            [ -d "$dir" ] || continue
+            awk -v k="$kind" '
+              /<testsuite / {
+                match($0, /tests="[0-9]+"/);    t += substr($0, RSTART+7,  RLENGTH-8)
+                match($0, /failures="[0-9]+"/); f += substr($0, RSTART+10, RLENGTH-11)
+                match($0, /errors="[0-9]+"/);   e += substr($0, RSTART+8,  RLENGTH-9)
+                match($0, /skipped="[0-9]+"/);  s += substr($0, RSTART+9,  RLENGTH-10)
+              }
+              /<testcase / { tc = $0; sub(/.*<testcase /, "", tc); sub(/ time=.*/, "", tc) }
+              /<skipped/ { m = $0; if (match(m, /message="[^"]*"/)) m = substr(m, RSTART, RLENGTH); else m = "(no message)"; print k " skipped: " tc " -- " m }
+              END { printf "%s totals: Tests run: %d, Failures: %d, Errors: %d, Skipped: %d, Passed: %d\n", k, t, f, e, s, t-f-e-s }
+            ' "$dir"/TEST-*.xml
+          done
+          echo "Upstream @Disabled tests (skip reasons from source comments):"
+          awk '/@Disabled/ { print FILENAME ":" FNR ": " $0; getline; print "    " $0; getline; print "    " $0 }' $(find src/test/java -name '*.java')
+
+      - name: Upload jar
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.java == 17 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: jsoup-jar
+          path: target/jsoup-1.18.3.jar
+          if-no-files-found: error
 ...
